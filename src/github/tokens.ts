@@ -9,9 +9,8 @@ import { config } from "../config.js";
  * hasn't linked their GitHub account yet (so the caller can prompt the
  * OAuth flow). See the build spec, "The OAuth linking flow".
  */
-export async function getGithubTokenForSlackUser(
-  slackUserId: string,
+export function getGithubTokenForSlackUser(
+  _slackUserId: string,
 ): Promise<string | null> {
-  void slackUserId;
-  return config.github.stubToken || null;
+  return Promise.resolve(config.github.stubToken || null);
 }

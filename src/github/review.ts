@@ -1,7 +1,11 @@
-import { Octokit } from "@octokit/rest";
-import { ReviewAction } from "../types.js";
+import type { ReviewAction } from "../types.js";
 
-const EVENT_MAP: Record<ReviewAction, "APPROVE" | "REQUEST_CHANGES" | "COMMENT"> = {
+import { Octokit } from "@octokit/rest";
+
+const EVENT_MAP: Record<
+  ReviewAction,
+  "APPROVE" | "REQUEST_CHANGES" | "COMMENT"
+> = {
   approve: "APPROVE",
   request_changes: "REQUEST_CHANGES",
   comment: "COMMENT",

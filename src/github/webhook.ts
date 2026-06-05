@@ -1,6 +1,8 @@
+import type { PullRequestRef } from "../types.js";
+
 import { Webhooks } from "@octokit/webhooks";
+
 import { config } from "../config.js";
-import { PullRequestRef } from "../types.js";
 
 export const webhooks = new Webhooks({ secret: config.github.webhookSecret });
 

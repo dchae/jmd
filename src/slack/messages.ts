@@ -1,5 +1,6 @@
 import type { KnownBlock } from "@slack/types";
-import { PullRequestRef, encodeButtonValue } from "../types.js";
+
+import { type PullRequestRef, encodeButtonValue } from "../types.js";
 
 export const ACTION_IDS = {
   approve: "pr_approve",

@@ -1,17 +1,30 @@
+import bolt, {
+  type AllMiddlewareArgs,
+  type BlockAction,
+  type ButtonAction,
+  type SlackActionMiddlewareArgs,
+} from "@slack/bolt";
 import express from "express";
-import bolt from "@slack/bolt";
+
 import { config } from "./config.js";
-import { webhooks, onPullRequestReadyForReview } from "./github/webhook.js";
-import { getGithubTokenForSlackUser } from "./github/tokens.js";
 import { submitReview } from "./github/review.js";
+import { getGithubTokenForSlackUser } from "./github/tokens.js";
+import { webhooks, onPullRequestReadyForReview } from "./github/webhook.js";
 import {
   ACTION_IDS,
   buildPrMessage,
   buildResolvedMessage,
 } from "./slack/messages.js";
-import { decodeButtonValue, PullRequestRef, ReviewAction } from "./types.js";
+import {
+  type PullRequestRef,
+  type ReviewAction,
+  decodeButtonValue,
+} from "./types.js";
 
 const { App, ExpressReceiver } = bolt;
+
+type ButtonActionArgs = SlackActionMiddlewareArgs<BlockAction<ButtonAction>> &
+  AllMiddlewareArgs;
 
 // ExpressReceiver lets us share one Express app between Slack and GitHub routes.
 const receiver = new ExpressReceiver({
@@ -35,9 +48,10 @@ receiver.router.post(
     try {
       await webhooks.verifyAndReceive({
         id,
-        name: name as never,
+        name,
         signature,
-        payload: req.body.toString("utf8"),
+        // express.raw() above guarantees a Buffer body on this route.
+        payload: (req.body as Buffer).toString("utf8"),
       });
       res.status(202).send("accepted");
     } catch (err) {
@@ -59,14 +73,16 @@ onPullRequestReadyForReview(async (pr: PullRequestRef) => {
 // --- Handle button clicks ---
 async function handleReviewAction(
   action: ReviewAction,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  args: any,
+  args: ButtonActionArgs,
 ): Promise<void> {
   const { ack, body, action: btn, client, respond } = args;
   await ack();
 
+  if (!btn.value) {
+    throw new Error(`Button "${btn.action_id}" is missing its encoded payload`);
+  }
   const payload = decodeButtonValue(btn.value);
-  const slackUserId: string = body.user.id;
+  const slackUserId = body.user.id;
 
   const token = await getGithubTokenForSlackUser(slackUserId);
   if (token === null) {
@@ -87,11 +103,15 @@ async function handleReviewAction(
     action,
   });
 
+  // `message` is loosely typed by Bolt; the first block is our section with the PR title.
+  const messageBlocks = body.message?.blocks as
+    | { text?: { text?: string } }[]
+    | undefined;
   const pr: PullRequestRef = {
     owner: payload.owner,
     repo: payload.repo,
     number: payload.number,
-    title: body.message?.blocks?.[0]?.text?.text ?? `#${payload.number}`,
+    title: messageBlocks?.[0]?.text?.text ?? `#${payload.number}`,
     author: "",
     url: `https://github.com/${payload.owner}/${payload.repo}/pull/${payload.number}`,
   };
@@ -112,6 +132,11 @@ async function handleReviewAction(
         ? "✋ Changes requested"
         : "💬 Commented";
 
+  // block_actions payloads from a channel message always carry these, but the
+  // type marks them optional (Home-tab actions have neither).
+  if (!body.channel || !body.message) {
+    return;
+  }
   await client.chat.update({
     channel: body.channel.id,
     ts: body.message.ts,
@@ -120,14 +145,18 @@ async function handleReviewAction(
   });
 }
 
-app.action(ACTION_IDS.approve, (args) => handleReviewAction("approve", args));
-app.action(ACTION_IDS.requestChanges, (args) =>
+app.action<BlockAction<ButtonAction>>(ACTION_IDS.approve, (args) =>
+  handleReviewAction("approve", args),
+);
+app.action<BlockAction<ButtonAction>>(ACTION_IDS.requestChanges, (args) =>
   handleReviewAction("request_changes", args),
 );
-app.action(ACTION_IDS.comment, (args) => handleReviewAction("comment", args));
+app.action<BlockAction<ButtonAction>>(ACTION_IDS.comment, (args) =>
+  handleReviewAction("comment", args),
+);
 
 // --- Boot ---
-(async () => {
+void (async () => {
   await app.start(config.port);
   console.log(`⚡️ slack-pr-approval-bot running on :${config.port}`);
   console.log(`   Slack events:   POST /slack/events`);
